@@ -1,7 +1,9 @@
+from pathlib import Path
 from sklearn.metrics import classification_report
 import torch
-import torch
-model = torch.load('F:\AI_learning\AI_New_Aura\Computer_vision_Projects\LungCancer_XRay\Model\Single_models\1\best_resnet18_epoch_27_testL0.71_testA0.74_trainL0.78_trainA0.75.pth')
+
+model_path = Path(__file__).resolve().parents[1] / "Model" / "Single_models" / "1" / "best_resnet18_epoch_27_testL0.71_testA0.74_trainL0.78_trainA0.75.pth"
+model = torch.load(str(model_path), map_location="cpu")
 model.eval()
 all_preds, all_labels = [], []
 

@@ -1,6 +1,6 @@
-from Singel_divide_data import divide_data, get_class_distribution
+from src.Singel_Model.Singel_divide_data import divide_data, get_class_distribution
 import matplotlib.pyplot as plt
-from Single_data_preprocessing import preprocess_data
+from src.Singel_Model.Single_data_preprocessing import preprocess_data
 import numpy as np
 from sklearn.metrics import f1_score, classification_report
 import torch

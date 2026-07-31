@@ -1,4 +1,4 @@
-from get_data import get_data
+from src.get_data import get_data
 import pandas as pd
 
 def preprocess_data():

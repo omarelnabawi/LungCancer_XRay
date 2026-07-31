@@ -3,16 +3,16 @@
 from csv import writer
 from pyexpat import model
 from zipfile import Path
-from Single_train_step import train, test_step
-from Single_data_trans import train_loader, val_loader, test_loader
+from src.Singel_Model.Single_train_step import train, test_step
+from src.Singel_Model.Single_data_trans import train_loader, val_loader, test_loader
 from torchvision import models
 import torch
 from torch import nn
-from Single_data_preprocessing import preprocess_data
+from src.Singel_Model.Single_data_preprocessing import preprocess_data
 from sklearn.utils.class_weight import compute_class_weight
 import numpy as np
 from collections import Counter
-from Singel_divide_data import allocate_data
+from src.Singel_Model.Singel_divide_data import allocate_data
 #-------------------------------------------------------
 device = "cuda" if torch.cuda.is_available() else "cpu"
 _,y_train,_,y_val,_,y_test = allocate_data()

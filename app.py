@@ -1,10 +1,13 @@
 import sys
 import os
 from pathlib import Path
+from PIL import Image
 
 # ── إضافة مجلد src للـ path عشان نقدر نعمل import للملفات الموجودة
 sys.path.append(str(Path(__file__).resolve().parent))
-
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+import torch
+import torchvision
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -14,8 +17,7 @@ import json
 import glob
 import re
 from collections import Counter
-from PIL import Image
-from src.Single_data_preprocessing import preprocess_data
+from src.Singel_Model.Single_transfer_data import CustomImageDataset
 
 # ── إعداد الصفحة
 st.set_page_config(
@@ -32,12 +34,12 @@ st.set_page_config(
 @st.cache_data(show_spinner="جاري تحميل البيانات...")
 def load_data():
     """تحميل df_all, class_idx, idx_class مرة واحدة بس."""
-    from src.Single_data_preprocessing import preprocess_data
+    from src.Singel_Model.Single_data_preprocessing import preprocess_data
     return preprocess_data()
 
 @st.cache_data(show_spinner="جاري تقسيم البيانات...")
 def load_splits():
-    from src.Singel_divide_data import divide_data, get_class_distribution
+    from src.Singel_Model.Singel_divide_data import divide_data, get_class_distribution
     x_train, y_train, x_val, y_val, x_test, y_test = divide_data()
     train_counts, val_counts, test_counts = get_class_distribution(y_train, y_val, y_test)
     return x_train, y_train, x_val, y_val, x_test, y_test, train_counts, val_counts, test_counts
@@ -49,13 +51,23 @@ def find_tb_logs():
     return dirs
 
 def parse_checkpoint_name(filename):
-    """يستخرج الـ metrics من اسم ملف الـ checkpoint."""
+    """يستخرج الـ metrics من اسم ملف الـ checkpoint.
+
+    بعض الملفات تُسمّى حسب Test metrics (ResNet)، وبعضها حسب Val metrics
+    (EfficientNet). هذه الدالة تدعم الشكلين وتُعيد alias مشترك لتسهيل العرض.
+    """
     name = Path(filename).stem
     result = {}
-    for key in ["epoch", "testL", "testA", "trainL", "trainA"]:
+    for key in ["epoch", "testL", "testA", "trainL", "trainA", "valL", "valA"]:
         m = re.search(rf"{key}([\d.]+)", name)
         if m:
             result[key] = float(m.group(1))
+
+    if "valA" in result and "testA" not in result:
+        result["testA"] = result["valA"]
+    if "valL" in result and "testL" not in result:
+        result["testL"] = result["valL"]
+
     return result
 
 def get_saved_models(model_family: str = None):
@@ -69,7 +81,7 @@ def get_saved_models(model_family: str = None):
         if "resnet" in family_key:
             saved = [p for p in saved if "resnet" in Path(p).stem.lower()]
         elif "efficientnet" in family_key:
-            saved = [p for p in saved if "efficientnet" in Path(p).stem.lower()]
+            saved = [p for p in saved if "EfficientNet" in Path(p).stem.lower()]
     return saved
 
 
@@ -451,12 +463,11 @@ elif page == "3 · Model Architecture":
     # ── Checkpoint naming convention
     st.subheader("💾 نظام حفظ الـ Checkpoints")
     st.markdown(
-        "الموديل بيتحفظ تلقائياً لما يحقق `test_loss < 0.8` أو `test_acc > 0.8`:"
+        "الموديل بيتحفظ تلقائياً لما يحقق `test_loss < 0.7` أو `test_acc > 0.7`:"
     )
     st.code(
-        "Model/2/best_{model_name}_epoch_{N}"
-        "_testL{loss}_testA{acc}"
-        "_trainL{loss}_trainA{acc}.pth",
+        "Example EfficientNet checkpoint naming pattern:\n"
+        "Model/Single_models/5/EfficientNet_B0_epoch_8_valL0.73_valA0.74_trainL0.78_trainA0.73.pth",
         language="text",
     )
 
@@ -753,9 +764,8 @@ elif page == "5 · Live Prediction":
             fig_bar.tight_layout()
             st.pyplot(fig_bar)
             plt.close(fig_bar)
-
 # ══════════════════════════════════════════════
-#  PAGE 6 — MODEL EVALUATION
+#  PAGE 6 — MODEL EVALUATION (الجزء المكتمل)
 # ══════════════════════════════════════════════
 
 elif page == "6 · Model Evaluation":
@@ -855,7 +865,7 @@ elif page == "6 · Model Evaluation":
 
             from torchvision import transforms
             from torch.utils.data import DataLoader
-            from src.Single_transfer_data import CustomImageDataset
+            from src.Singel_Model.Single_transfer_data import CustomImageDataset
 
             test_transform = transforms.Compose([
                 transforms.Resize((224, 224)),
@@ -881,91 +891,36 @@ elif page == "6 · Model Evaluation":
                         y = torch.tensor(y, dtype=torch.long)
                     elif y.dtype in [torch.float32, torch.float64]:
                         y = y.long()
-                    logits = eval_model(X)
-                    preds  = logits.argmax(dim=1)
-                    all_preds.extend(preds.numpy().tolist())
-                    all_labels.extend(y.numpy().tolist())
-                    progress.progress((i + 1) / total_batches, text=f"Batch {i+1}/{total_batches}")
+
+                    outputs = eval_model(X)
+                    preds = torch.argmax(outputs, dim=1)
+
+                    all_preds.extend(preds.cpu().numpy())
+                    all_labels.extend(y.cpu().numpy())
+
+                    progress.progress((i + 1) / total_batches, text=f"جاري التقييم... ({i + 1}/{total_batches})")
 
             progress.empty()
 
             class_names = [idx_class[i] for i in sorted(idx_class.keys())]
-            all_preds_arr  = np.array(all_preds)
-            all_labels_arr = np.array(all_labels)
 
-            # ── Overall metrics
-            overall_acc = (all_preds_arr == all_labels_arr).mean()
-            col1, col2, col3 = st.columns(3)
-            col1.metric("Overall Accuracy", f"{overall_acc*100:.2f}%")
-            col2.metric("Total Test Samples", f"{len(all_labels_arr):,}")
-            col3.metric("Correct Predictions", f"{(all_preds_arr == all_labels_arr).sum():,}")
-
-            st.markdown("---")
-
-            # ── Confusion Matrix
-            st.subheader("Confusion Matrix")
-            cm_arr = confusion_matrix(all_labels_arr, all_preds_arr)
+            # ── 1. Confusion Matrix
+            st.subheader("📊 Confusion Matrix")
+            cm_matrix = confusion_matrix(all_labels, all_preds)
             fig_cm, ax_cm = plt.subplots(figsize=(10, 8))
-            disp = ConfusionMatrixDisplay(
-                confusion_matrix=cm_arr,
-                display_labels=class_names,
-            )
-            disp.plot(ax=ax_cm, colorbar=True, cmap="Blues", xticks_rotation=45)
-            ax_cm.set_title("Confusion Matrix — Test Set")
+            disp = ConfusionMatrixDisplay(confusion_matrix=cm_matrix, display_labels=class_names)
+            disp.plot(ax=ax_cm, cmap="Blues", xticks_rotation=45, values_format="d")
             fig_cm.tight_layout()
             st.pyplot(fig_cm)
             plt.close(fig_cm)
 
-            st.markdown("---")
-
-            # ── Classification Report
-            st.subheader("Classification Report")
+            # ── 2. Classification Report
+            st.subheader("📑 Classification Report")
             report_dict = classification_report(
-                all_labels_arr, all_preds_arr,
-                target_names=class_names,
-                output_dict=True,
-                zero_division=0,
+                all_labels, all_preds, target_names=class_names, output_dict=True
             )
-            df_report = pd.DataFrame(report_dict).T.round(4)
-            # احذف الصفوف الإجمالية المكررة
-            df_report = df_report.drop(
-                index=[i for i in df_report.index if "avg" in i or "accuracy" in i],
-                errors="ignore"
-            )
-            df_report = df_report[["precision", "recall", "f1-score", "support"]]
-            df_report.index.name = "Class"
-            st.dataframe(df_report, use_container_width=True)
-
-            st.markdown("---")
-
-            # ── Per-class accuracy bar chart
-            st.subheader("Accuracy لكل كلاس")
-            per_class_acc = []
-            for i, cls in enumerate(sorted(idx_class.keys())):
-                mask = all_labels_arr == i
-                if mask.sum() > 0:
-                    acc = (all_preds_arr[mask] == i).mean()
-                    per_class_acc.append((idx_class[i], acc))
-
-            if per_class_acc:
-                per_class_acc.sort(key=lambda x: x[1], reverse=True)
-                names_sorted = [x[0] for x in per_class_acc]
-                accs_sorted  = [x[1] * 100 for x in per_class_acc]
-
-                fig_cls, ax_cls = plt.subplots(figsize=(10, 5))
-                bar_colors = ["#1D9E75" if a >= 80 else "#EF9F27" if a >= 60 else "#D85A30"
-                              for a in accs_sorted]
-                ax_cls.bar(names_sorted, accs_sorted, color=bar_colors)
-                ax_cls.set_ylabel("Accuracy %")
-                ax_cls.set_ylim(0, 110)
-                ax_cls.axhline(y=80, color="#378ADD", linestyle="--", linewidth=1, label="80% threshold")
-                plt.xticks(rotation=40, ha="right", fontsize=9)
-                ax_cls.spines[['top', 'right']].set_visible(False)
-                ax_cls.legend()
-                fig_cls.tight_layout()
-                st.pyplot(fig_cls)
-                plt.close(fig_cls)
+            df_report = pd.DataFrame(report_dict).transpose()
+            st.dataframe(df_report.style.highlight_max(axis=0, color="#d1e7dd"), use_container_width=True)
 
         except Exception as e:
-            st.error(f"حدث خطأ أثناء التقييم: {e}")
-            st.exception(e)
+            st.error(f"حدث خطأ أثناء إجراء التقييم: {e}")

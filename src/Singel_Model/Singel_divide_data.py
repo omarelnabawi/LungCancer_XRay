@@ -1,5 +1,5 @@
 import os
-from Single_data_preprocessing import preprocess_data
+from src.Singel_Model.Single_data_preprocessing import preprocess_data
 from sklearn.model_selection import train_test_split
 from collections import Counter
 from pathlib import Path
