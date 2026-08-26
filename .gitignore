@@ -1,0 +1,23 @@
+# Data and datasets
+data/
+
+# Python caches
+src/__pycache__/
+__pycache__/
+
+# Multi-model source files and outputs (do not upload these in the single-model branch)
+src/Mult*
+Model/Multi_models/
+src/Multi_models/
+src/Mult_get_data/
+src/Multi_data_preprocessing/
+src/Multi_train_step/
+src/Multi_transfer_data/
+src/infer*
+# Generated logs and experiments
+runs2/
+Experiments/
+
+# Optional workspace files
+.vscode/
+*.log
